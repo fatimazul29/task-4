@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Neural Mood Engine — Emotional State Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+/* ═══════════════════════════════════════════
+   CSS CUSTOM PROPERTIES & THEMES
+═══════════════════════════════════════════ */
+:root {
+  --bg-primary: #060612;
+  --bg-secondary: #0d0d24;
+  --bg-card: rgba(255,255,255,0.04);
+  --bg-card-hover: rgba(255,255,255,0.07);
+  --border: rgba(255,255,255,0.09);
+  --border-bright: rgba(255,255,255,0.18);
+  --text-primary: #f0f0ff;
+  --text-secondary: #8888aa;
+  --text-muted: #55556a;
+  --accent-cyan: #00f5ff;
+  --accent-purple: #bf00ff;
+  --accent-pink: #ff006e;
+  --accent-green: #00ff88;
+  --accent-amber: #ffaa00;
+  --glow-cyan: 0 0 20px rgba(0,245,255,0.4);
+  --glow-purple: 0 0 20px rgba(191,0,255,0.4);
+  --glow-pink: 0 0 20px rgba(255,0,110,0.4);
+  --glow-green: 0 0 20px rgba(0,255,136,0.4);
+  --gradient-bg: linear-gradient(135deg, #060612 0%, #0d0820 40%, #130826 100%);
+  --font-main: 'Space Grotesk', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+[data-theme="light"] {
+  --bg-primary: #f0f0f8;
+  --bg-secondary: #e8e8f5;
+  --bg-card: rgba(255,255,255,0.75);
+  --bg-card-hover: rgba(255,255,255,0.95);
+  --border: rgba(0,0,0,0.08);
+  --border-bright: rgba(0,0,0,0.15);
+  --text-primary: #12122a;
+  --text-secondary: #44447a;
+  --text-muted: #8888aa;
+  --gradient-bg: linear-gradient(135deg, #eef0ff 0%, #f5eeff 50%, #fff0f8 100%);
+  --glow-cyan: 0 4px 20px rgba(0,200,220,0.25);
+  --glow-purple: 0 4px 20px rgba(150,0,200,0.25);
+  --glow-pink: 0 4px 20px rgba(220,0,80,0.2);
+  --glow-green: 0 4px 20px rgba(0,200,100,0.2);
+}
+
+/* ═══════════════════════════════════════════
+   RESET & BASE
+═══════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--font-main);
+  background: var(--gradient-bg);
+  background-attachment: fixed;
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+  transition: background 0.5s ease, color 0.3s ease;
+}
+
+/* ═══════════════════════════════════════════
+   ANIMATED BACKGROUND GRID
+═══════════════════════════════════════════ */
+body::before {
+  content: '';
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background-image:
+    linear-gradient(rgba(0,245,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,245,255,0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none; z-index: 0;
+  animation: gridShift 20s linear infinite;
+}
+[data-theme="light"] body::before {
+  background-image:
+    linear-gradient(rgba(0,150,180,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,150,180,0.04) 1px, transparent 1px);
+}
+@keyframes gridShift {
+  0%   { transform: translate(0,0); }
+  100% { transform: translate(60px, 60px); }
+}
+body::after {
+  content: '';
+  position: fixed; top: -50%; left: -50%;
+  width: 200%; height: 200%;
+  background: radial-gradient(ellipse at 30% 30%, rgba(191,0,255,0.06) 0%, transparent 50%),
+              radial-gradient(ellipse at 70% 70%, rgba(0,245,255,0.06) 0%, transparent 50%);
+  pointer-events: none; z-index: 0;
+  animation: auraMove 15s ease-in-out infinite alternate;
+}
+@keyframes auraMove {
+  0%   { transform: translate(0,0); }
+  100% { transform: translate(30px, -20px); }
+}
+
+/* ═══════════════════════════════════════════
+   LAYOUT WRAPPER
+═══════════════════════════════════════════ */
+.app-wrapper {
+  position: relative; z-index: 1;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+/* ═══════════════════════════════════════════
+   HEADER
+═══════════════════════════════════════════ */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 28px;
+  padding: 20px 28px;
+  background: var(--bg-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-lg);
+}
+.header-left { display: flex; align-items: center; gap: 14px; }
+.logo-icon {
+  width: 46px; height: 46px;
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+  box-shadow: var(--glow-cyan);
+  animation: logoPulse 3s ease-in-out infinite;
+}
+@keyframes logoPulse {
+  0%,100% { box-shadow: 0 0 15px rgba(0,245,255,0.4); }
+  50%      { box-shadow: 0 0 30px rgba(191,0,255,0.6); }
+}
+.title-group {}
+.app-title {
+  font-size: clamp(18px, 2.5vw, 26px);
+  font-weight: 700;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple), var(--accent-pink));
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: titleShimmer 4s linear infinite;
+  letter-spacing: -0.5px;
+}
+@keyframes titleShimmer {
+  0%   { background-position: 0% center; }
+  100% { background-position: 200% center; }
+}
+.app-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+.header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 18px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-main);
+  font-size: 13px; font-weight: 500;
+  cursor: pointer;
+  transition: var(--transition);
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow: var(--glow-cyan);
+  transform: translateY(-1px);
+}
+.btn-cyan  { border-color: rgba(0,245,255,0.4); color: var(--accent-cyan); }
+.btn-pink  { border-color: rgba(255,0,110,0.4); color: var(--accent-pink); }
+.btn-cyan:hover { background: rgba(0,245,255,0.08); box-shadow: var(--glow-cyan); }
+.btn-pink:hover { background: rgba(255,0,110,0.08); box-shadow: var(--glow-pink); border-color: var(--accent-pink); color: var(--accent-pink); }
+.theme-toggle {
+  padding: 9px 14px;
+  font-size: 16px;
+  border-radius: var(--radius-sm);
+}
+
+/* ═══════════════════════════════════════════
+   AI PREDICTION BANNER
+═══════════════════════════════════════════ */
+.ai-banner {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 24px;
+  background: linear-gradient(135deg, rgba(191,0,255,0.1), rgba(0,245,255,0.1));
+  border: 1px solid rgba(191,0,255,0.3);
+  border-radius: var(--radius-md);
+  margin-bottom: 24px;
+  transition: var(--transition);
+}
+.ai-badge {
+  padding: 4px 10px;
+  background: linear-gradient(135deg, var(--accent-purple), var(--accent-cyan));
+  border-radius: 20px;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase;
+  color: #fff; white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.ai-text { font-size: 14px; color: var(--text-secondary); flex: 1; }
+.ai-text strong { color: var(--text-primary); }
+.ai-confidence {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent-purple);
+  padding: 4px 10px;
+  border: 1px solid rgba(191,0,255,0.3);
+  border-radius: 20px;
+}
+
+/* ═══════════════════════════════════════════
+   MAIN GRID
+═══════════════════════════════════════════ */
+.main-grid {
+  display: grid;
+  grid-template-columns: 320px 1fr 300px;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+@media (max-width: 1100px) {
+  .main-grid { grid-template-columns: 1fr 1fr; }
+  .event-log-card { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  .main-grid { grid-template-columns: 1fr; }
+}
+
+/* ═══════════════════════════════════════════
+   GLASS CARD
+═══════════════════════════════════════════ */
+.card {
+  background: var(--bg-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.card:hover {
+  border-color: var(--border-bright);
+}
+.card-label {
+  font-size: 10px; font-weight: 600;
+  letter-spacing: 2px; text-transform: uppercase;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  margin-bottom: 18px;
+  display: flex; align-items: center; gap: 8px;
+}
+.card-label::before {
+  content: '';
+  display: inline-block;
+  width: 4px; height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple));
+}
+
+/* ═══════════════════════════════════════════
+   SCORE CARD
+═══════════════════════════════════════════ */
+.score-card { text-align: center; }
+.mood-ring-wrap {
+  position: relative;
+  width: 180px; height: 180px;
+  margin: 0 auto 20px;
+}
+.mood-ring-svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.mood-ring-bg { fill: none; stroke: rgba(255,255,255,0.08); stroke-width: 8; }
+.mood-ring-fill {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: 502;
+  stroke-dashoffset: 251;
+  transition: stroke-dashoffset 1s cubic-bezier(0.4,0,0.2,1), stroke 0.6s ease;
+  filter: drop-shadow(0 0 8px currentColor);
+}
+.score-center {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.score-number {
+  font-size: 52px; font-weight: 700;
+  line-height: 1;
+  font-family: var(--font-mono);
+  transition: color 0.4s ease;
+}
+.score-label { font-size: 11px; color: var(--text-muted); letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+.mood-name {
+  font-size: 22px; font-weight: 600;
+  margin-bottom: 6px;
+  transition: color 0.4s ease;
+}
+.mood-emoji { font-size: 28px; margin-bottom: 8px; display: block; }
+.mood-range { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+.pulse-ring {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 170px; height: 170px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  animation: ringPulse 2s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes ringPulse {
+  0%   { transform: translate(-50%,-50%) scale(0.95); opacity: 0.8; }
+  60%  { transform: translate(-50%,-50%) scale(1.12); opacity: 0; }
+  100% { transform: translate(-50%,-50%) scale(1.12); opacity: 0; }
+}
+.score-flash {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none; z-index: 9999; opacity: 0;
+  transition: opacity 0.1s;
+}
+.score-flash.flash-up   { background: radial-gradient(ellipse at center, rgba(0,255,136,0.06), transparent 70%); }
+.score-flash.flash-down { background: radial-gradient(ellipse at center, rgba(255,0,110,0.06), transparent 70%); }
+
+/* ═══════════════════════════════════════════
+   STATS ROW
+═══════════════════════════════════════════ */
+.stats-row {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 10px; margin-top: 16px;
+}
+.stat-chip {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  text-align: center;
+}
+.stat-chip .val {
+  font-size: 18px; font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--accent-cyan);
+}
+.stat-chip .lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
+
+/* ═══════════════════════════════════════════
+   CHART CARD
+═══════════════════════════════════════════ */
+.chart-card { display: flex; flex-direction: column; }
+.chart-wrap { flex: 1; min-height: 220px; position: relative; }
+.chart-wrap canvas { border-radius: 10px; }
+
+/* ═══════════════════════════════════════════
+   EVENT LOG CARD
+═══════════════════════════════════════════ */
+.event-log-card { display: flex; flex-direction: column; }
+.event-log { flex: 1; overflow-y: auto; max-height: 320px; }
+.event-log::-webkit-scrollbar { width: 4px; }
+.event-log::-webkit-scrollbar-track { background: transparent; }
+.event-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+.event-item {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255,255,255,0.03);
+  border: 1px solid transparent;
+  margin-bottom: 6px;
+  animation: slideInRight 0.35s cubic-bezier(0.4,0,0.2,1);
+  transition: background var(--transition);
+}
+.event-item:hover { background: rgba(255,255,255,0.06); }
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(20px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.event-icon {
+  width: 30px; height: 30px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; flex-shrink: 0;
+}
+.event-body { flex: 1; min-width: 0; }
+.event-desc { font-size: 12px; color: var(--text-secondary); }
+.event-time { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
+.event-delta {
+  font-size: 13px; font-weight: 700;
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
+.delta-pos { color: var(--accent-green); }
+.delta-neg { color: var(--accent-pink); }
+.event-score { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); }
+.no-events { text-align: center; color: var(--text-muted); font-size: 13px; padding: 30px 0; }
+
+/* Event type colors */
+.type-stress  { background: rgba(255,0,110,0.15); }
+.type-frustration { background: rgba(255,170,0,0.15); }
+.type-calm    { background: rgba(0,255,136,0.15); }
+.type-idle    { background: rgba(100,100,180,0.15); }
+
+/* ═══════════════════════════════════════════
+   TYPING AREA
+═══════════════════════════════════════════ */
+.typing-section {
+  background: var(--bg-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  margin-bottom: 20px;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.typing-section:focus-within {
+  border-color: rgba(0,245,255,0.4);
+  box-shadow: 0 0 30px rgba(0,245,255,0.08);
+}
+.typing-header {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px;
+  margin-bottom: 16px;
+}
+.typing-metrics {
+  display: flex; gap: 10px; flex-wrap: wrap;
+}
+.metric-chip {
+  padding: 5px 12px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-size: 11px; font-family: var(--font-mono);
+  color: var(--text-secondary);
+  display: flex; align-items: center; gap: 5px;
+}
+.metric-chip .dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent-cyan);
+  animation: dotBlink 2s ease-in-out infinite;
+}
+.metric-chip .dot.red   { background: var(--accent-pink); }
+.metric-chip .dot.green { background: var(--accent-green); }
+@keyframes dotBlink {
+  0%,100% { opacity: 1; }
+  50%      { opacity: 0.3; }
+}
+.typing-area {
+  width: 100%;
+  min-height: 120px;
+  background: rgba(0,0,0,0.25);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  font-family: var(--font-main);
+  font-size: 15px;
+  color: var(--text-primary);
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  caret-color: var(--accent-cyan);
+  line-height: 1.7;
+}
+[data-theme="light"] .typing-area {
+  background: rgba(255,255,255,0.6);
+}
+.typing-area:focus {
+  border-color: rgba(0,245,255,0.5);
+  box-shadow: 0 0 20px rgba(0,245,255,0.1), inset 0 0 20px rgba(0,245,255,0.03);
+}
+.typing-area::placeholder { color: var(--text-muted); }
+.typing-hint {
+  font-size: 11px; color: var(--text-muted); margin-top: 10px;
+  display: flex; gap: 16px; flex-wrap: wrap;
+  font-family: var(--font-mono);
+}
+.typing-hint span { display: flex; align-items: center; gap: 4px; }
+
+/* ═══════════════════════════════════════════
+   MOOD LEVELS LEGEND
+═══════════════════════════════════════════ */
+.legend-grid {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  margin-bottom: 20px;
+}
+@media (max-width: 600px) { .legend-grid { grid-template-columns: repeat(3, 1fr); } }
+.legend-item {
+  padding: 10px 8px; text-align: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: default;
+  transition: var(--transition);
+}
+.legend-item.active { border-color: var(--border-bright); background: var(--bg-card-hover); }
+.legend-emoji { font-size: 18px; }
+.legend-name  { font-size: 11px; font-weight: 600; margin-top: 4px; }
+.legend-range { font-size: 9px; color: var(--text-muted); font-family: var(--font-mono); }
+
+/* ═══════════════════════════════════════════
+   MODAL
+═══════════════════════════════════════════ */
+.modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.75);
+  backdrop-filter: blur(8px);
+  z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.modal-backdrop.open { opacity: 1; pointer-events: all; }
+.modal {
+  background: #0f0f28;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  max-width: 400px; width: 90%;
+  transform: scale(0.9) translateY(20px);
+  transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
+  box-shadow: 0 40px 80px rgba(0,0,0,0.6);
+}
+[data-theme="light"] .modal { background: #fff; }
+.modal-backdrop.open .modal { transform: scale(1) translateY(0); }
+.modal h3 { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
+.modal p  { color: var(--text-secondary); font-size: 14px; margin-bottom: 24px; }
+.modal-btns { display: flex; gap: 10px; justify-content: flex-end; }
+
+/* ═══════════════════════════════════════════
+   SCROLLBAR & SELECTION
+═══════════════════════════════════════════ */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+::selection { background: rgba(0,245,255,0.2); }
+
+/* ═══════════════════════════════════════════
+   UTILITIES
+═══════════════════════════════════════════ */
+.flex-between { display: flex; align-items: center; justify-content: space-between; }
+.gap-8 { gap: 8px; }
+.mb-0 { margin-bottom: 0; }
+
+/* ═══════════════════════════════════════════
+   ACTIVE INDICATOR DOT
+═══════════════════════════════════════════ */
+.live-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px;
+  background: rgba(0,255,136,0.1);
+  border: 1px solid rgba(0,255,136,0.3);
+  border-radius: 20px;
+  font-size: 10px; font-weight: 600; font-family: var(--font-mono);
+  color: var(--accent-green); letter-spacing: 1px;
+}
+.live-badge::before {
+  content: ''; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent-green);
+  animation: dotBlink 1.5s ease-in-out infinite;
+}
+
+/* bottom row */
+.bottom-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 700px) { .bottom-row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<!-- Screen flash overlay -->
+<div id="scoreFlash" class="score-flash"></div>
+
+<!-- Reset Confirm Modal -->
+<div class="modal-backdrop" id="resetModal">
+  <div class="modal">
+    <h3>🔄 Reset Simulation?</h3>
+    <p>This will clear all session data, reset your Mood Score to 50, and erase the event log. This cannot be undone.</p>
+    <div class="modal-btns">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-pink" onclick="confirmReset()">Reset Everything</button>
+    </div>
+  </div>
+</div>
+
+<div class="app-wrapper">
+
+  <!-- ─── HEADER ─── -->
+  <header class="header">
+    <div class="header-left">
+      <div class="logo-icon">🧠</div>
+      <div class="title-group">
+        <div class="app-title">Neural Mood Engine</div>
+        <div class="app-subtitle">Emotional State Simulator v2.0</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-badge">LIVE</div>
+      <button class="btn btn-cyan" onclick="SessionManager.exportJSON()">⬇ Export JSON</button>
+      <button class="btn btn-pink" onclick="openModal()">↺ Reset</button>
+      <button class="btn theme-toggle" onclick="toggleTheme()" title="Toggle theme" id="themeBtn">🌙</button>
+    </div>
+  </header>
+
+  <!-- ─── AI PREDICTION BANNER ─── -->
+  <div class="ai-banner" id="aiBanner">
+    <div class="ai-badge">🤖 AI Predict</div>
+    <div class="ai-text" id="aiPredText"><strong>Analyzing patterns…</strong> Collecting interaction data.</div>
+    <div class="ai-confidence" id="aiConf">—</div>
+  </div>
+
+  <!-- ─── MOOD LEGEND ─── -->
+  <div class="legend-grid" id="legendGrid">
+    <div class="legend-item" data-range="0-20">
+      <div class="legend-emoji">🔴</div>
+      <div class="legend-name" style="color:#ff006e">Overstimulated</div>
+      <div class="legend-range">0 – 20</div>
+    </div>
+    <div class="legend-item" data-range="21-40">
+      <div class="legend-emoji">🟠</div>
+      <div class="legend-name" style="color:#ffaa00">Frustrated</div>
+      <div class="legend-range">21 – 40</div>
+    </div>
+    <div class="legend-item" data-range="41-60">
+      <div class="legend-emoji">🟡</div>
+      <div class="legend-name" style="color:#ffe066">Neutral</div>
+      <div class="legend-range">41 – 60</div>
+    </div>
+    <div class="legend-item" data-range="61-80">
+      <div class="legend-emoji">🟢</div>
+      <div class="legend-name" style="color:#00ff88">Calm</div>
+      <div class="legend-range">61 – 80</div>
+    </div>
+    <div class="legend-item" data-range="81-100">
+      <div class="legend-emoji">💜</div>
+      <div class="legend-name" style="color:#bf00ff">Deep Focus</div>
+      <div class="legend-range">81 – 100</div>
+    </div>
+  </div>
+
+  <!-- ─── MAIN GRID ─── -->
+  <div class="main-grid">
+
+    <!-- SCORE CARD -->
+    <div class="card score-card">
+      <div class="card-label">Mood Indicator</div>
+      <div class="mood-ring-wrap">
+        <div class="pulse-ring" id="pulseRing"></div>
+        <svg class="mood-ring-svg" viewBox="0 0 180 180">
+          <circle class="mood-ring-bg" cx="90" cy="90" r="80"/>
+          <circle class="mood-ring-fill" id="moodArc" cx="90" cy="90" r="80"
+                  stroke="#00f5ff" stroke-dasharray="502" stroke-dashoffset="251"/>
+        </svg>
+        <div class="score-center">
+          <div class="score-number" id="scoreNum">50</div>
+          <div class="score-label">MOOD SCORE</div>
+        </div>
+      </div>
+      <div class="mood-emoji" id="moodEmoji">🟡</div>
+      <div class="mood-name" id="moodName">Neutral</div>
+      <div class="mood-range" id="moodRange">Range: 41–60</div>
+      <div class="stats-row">
+        <div class="stat-chip">
+          <div class="val" id="sessHigh">50</div>
+          <div class="lbl">Session High</div>
+        </div>
+        <div class="stat-chip">
+          <div class="val" id="sessLow">50</div>
+          <div class="lbl">Session Low</div>
+        </div>
+        <div class="stat-chip">
+          <div class="val" id="totalEvents">0</div>
+          <div class="lbl">Events</div>
+        </div>
+        <div class="stat-chip">
+          <div class="val" id="sessTime">00:00</div>
+          <div class="lbl">Session</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHART CARD -->
+    <div class="card chart-card">
+      <div class="card-label flex-between mb-0">
+        <span>Mood Score Over Time</span>
+        <span class="live-badge">CHART</span>
+      </div>
+      <div style="margin-bottom:16px"></div>
+      <div class="chart-wrap">
+        <canvas id="moodChart"></canvas>
+      </div>
+    </div>
+
+    <!-- EVENT LOG -->
+    <div class="card event-log-card">
+      <div class="card-label flex-between mb-0">
+        <span>Event Log</span>
+        <span class="live-badge">LOG</span>
+      </div>
+      <div style="margin-bottom:12px"></div>
+      <div class="event-log" id="eventLog">
+        <div class="no-events">No events yet.<br/>Start interacting…</div>
+      </div>
+    </div>
+
+  </div><!-- /main-grid -->
+
+  <!-- ─── TYPING AREA ─── -->
+  <div class="typing-section">
+    <div class="typing-header">
+      <div class="card-label mb-0">⌨️ Typing Zone — Interact to Affect Your Mood</div>
+      <div class="typing-metrics">
+        <div class="metric-chip"><div class="dot" id="kpsDot"></div> <span id="kpsVal">0</span> keys/sec</div>
+        <div class="metric-chip"><div class="dot green" id="calmDot"></div> Calm: <span id="calmStatus">Idle</span></div>
+        <div class="metric-chip"><div class="dot red"></div> Burst: <span id="burstStatus">None</span></div>
+      </div>
+    </div>
+    <textarea
+      class="typing-area"
+      id="typingArea"
+      placeholder="Start typing here… Your keystrokes, mouse movements, and click patterns all influence your Mood Score in real time. Try typing fast to trigger stress, or move your mouse slowly for calm…"
+    ></textarea>
+    <div class="typing-hint">
+      <span>⚡ Fast burst = Stress -5</span>
+      <span>⏱ Long hold = Stress -5</span>
+      <span>🖱 Rapid mouse = Stress -10</span>
+      <span>👆 10+ clicks/5s = Frustration -15</span>
+      <span>🌊 Smooth & slow = Calm +10</span>
+      <span>💤 60s idle = Stress -5</span>
+    </div>
+  </div>
+
+</div><!-- /app-wrapper -->
+
+<!-- ═══════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════ -->
+<script>
+'use strict';
+
+/* ───────────────────────────────────────────
+   MOOD ENGINE
+─────────────────────────────────────────── */
+const MoodEngine = {
+  score: 50,
+  sessionHigh: 50,
+  sessionLow: 50,
+  events: [],
+  sessionStart: Date.now(),
+
+  LEVELS: [
+    { min:  0, max: 20, label: 'Overstimulated', emoji: '🔴', color: '#ff006e', range: '0–20'   },
+    { min: 21, max: 40, label: 'Frustrated',     emoji: '🟠', color: '#ffaa00', range: '21–40'  },
+    { min: 41, max: 60, label: 'Neutral',         emoji: '🟡', color: '#ffe066', range: '41–60'  },
+    { min: 61, max: 80, label: 'Calm',            emoji: '🟢', color: '#00ff88', range: '61–80'  },
+    { min: 81, max:100, label: 'Deep Focus',      emoji: '💜', color: '#bf00ff', range: '81–100' },
+  ],
+
+  getMoodLevel(score) {
+    return this.LEVELS.find(l => score >= l.min && score <= l.max) || this.LEVELS[2];
+  },
+
+  applyEvent(type, delta, description, icon, colorClass) {
+    const prev = this.score;
+    this.score = Math.min(100, Math.max(0, this.score + delta));
+    this.sessionHigh = Math.max(this.sessionHigh, this.score);
+    this.sessionLow  = Math.min(this.sessionLow,  this.score);
+
+    const event = {
+      id: Date.now(),
+      type, delta, description, icon, colorClass,
+      score: this.score,
+      timestamp: new Date(),
+    };
+    this.events.unshift(event);
+    if (this.events.length > 100) this.events.pop();
+
+    UIController.update(prev, this.score);
+    UIController.addEventToLog(event);
+    AIPredictor.analyze();
+    return event;
+  },
+
+  getRecentEvents(n = 10) {
+    return this.events.slice(0, n);
+  },
+
+  reset() {
+    this.score = 50;
+    this.sessionHigh = 50;
+    this.sessionLow = 50;
+    this.events = [];
+    this.sessionStart = Date.now();
+  }
+};
+
+/* ───────────────────────────────────────────
+   TRACKING MODULE
+─────────────────────────────────────────── */
+const TrackingModule = {
+  keyTimestamps: [],
+  holdTimers: {},
+  mouseHistory: [],
+  clickTimestamps: [],
+  lastActivity: Date.now(),
+  smoothMouseHistory: [],
+  totalMouseDist: 0,
+  lastMouseCheck: Date.now(),
+  kps: 0,
+
+  cooldowns: {
+    stress_typing:  0,
+    stress_mouse:   0,
+    frustration:    0,
+    calm:           0,
+    idle:           0,
+  },
+  COOLDOWN: {
+    stress_typing: 4000,
+    stress_mouse:  3000,
+    frustration:   5000,
+    calm:          8000,
+    idle:          10000,
+  },
+
+  inCooldown(key) {
+    return Date.now() < this.cooldowns[key];
+  },
+  setCooldown(key) {
+    this.cooldowns[key] = Date.now() + this.COOLDOWN[key];
+  },
+
+  init() {
+    document.addEventListener('keydown',   e => this.onKeyDown(e));
+    document.addEventListener('keyup',     e => this.onKeyUp(e));
+    document.addEventListener('mousemove', e => this.onMouseMove(e));
+    document.addEventListener('click',     e => this.onClick(e));
+
+    // Calm check every 10s
+    setInterval(() => this.checkCalm(), 10000);
+    // Idle check every 5s
+    setInterval(() => this.checkIdle(), 5000);
+    // KPS display update
+    setInterval(() => this.updateKPS(), 1000);
+    // Session timer
+    setInterval(() => this.updateSessionTime(), 1000);
+  },
+
+  onKeyDown(e) {
+    const key = e.code;
+    if (!this.holdTimers[key]) {
+      this.holdTimers[key] = Date.now();
+    }
+    this.lastActivity = Date.now();
+    this.keyTimestamps.push(Date.now());
+    // Keep only last 5s of key events
+    const cutoff = Date.now() - 5000;
+    this.keyTimestamps = this.keyTimestamps.filter(t => t > cutoff);
+  },
+
+  onKeyUp(e) {
+    const key = e.code;
+    if (this.holdTimers[key]) {
+      const hold = Date.now() - this.holdTimers[key];
+      delete this.holdTimers[key];
+      // Long hold > 500ms → stress
+      if (hold > 500 && !this.inCooldown('stress_typing')) {
+        this.setCooldown('stress_typing');
+        MoodEngine.applyEvent('stress', -5, `Long key hold (${(hold/1000).toFixed(1)}s) detected`, '⏱', 'type-stress');
+        document.getElementById('burstStatus').textContent = 'Hold!';
+        setTimeout(() => { document.getElementById('burstStatus').textContent = 'None'; }, 2000);
+      }
+    }
+    // Burst check: > 5 keys/sec
+    const recent1s = this.keyTimestamps.filter(t => t > Date.now() - 1000);
+    if (recent1s.length >= 5 && !this.inCooldown('stress_typing')) {
+      this.setCooldown('stress_typing');
+      MoodEngine.applyEvent('stress', -5, `Typing burst detected (${recent1s.length} keys/sec)`, '⚡', 'type-stress');
+      document.getElementById('burstStatus').textContent = 'Burst!';
+      setTimeout(() => { document.getElementById('burstStatus').textContent = 'None'; }, 2000);
+    }
+  },
+
+  onMouseMove(e) {
+    this.lastActivity = Date.now();
+    const now = Date.now();
+    if (this.mouseHistory.length > 0) {
+      const prev = this.mouseHistory[this.mouseHistory.length - 1];
+      const dt   = now - prev.t;
+      const dx   = e.clientX - prev.x;
+      const dy   = e.clientY - prev.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      this.totalMouseDist += dist;
+
+      // Rapid acceleration check
+      if (dt > 0 && dt < 32) {
+        const speed = dist / dt; // px/ms
+        if (speed > 3 && !this.inCooldown('stress_mouse')) {
+          this.setCooldown('stress_mouse');
+          MoodEngine.applyEvent('stress', -10, `Aggressive mouse movement (${speed.toFixed(0)} px/ms)`, '🖱', 'type-stress');
+        }
+      }
+      // Track for calm detection: store speed
+      this.smoothMouseHistory.push({ t: now, speed: dist / (dt || 1) });
+      const s5 = now - 5000;
+      this.smoothMouseHistory = this.smoothMouseHistory.filter(p => p.t > s5);
+    }
+    this.mouseHistory.push({ t: now, x: e.clientX, y: e.clientY });
+    if (this.mouseHistory.length > 50) this.mouseHistory.shift();
+  },
+
+  onClick(e) {
+    this.lastActivity = Date.now();
+    this.clickTimestamps.push(Date.now());
+    const cutoff = Date.now() - 5000;
+    this.clickTimestamps = this.clickTimestamps.filter(t => t > cutoff);
+    if (this.clickTimestamps.length >= 10 && !this.inCooldown('frustration')) {
+      this.setCooldown('frustration');
+      MoodEngine.applyEvent('frustration', -15, `Rapid clicking (${this.clickTimestamps.length} clicks in 5s)`, '👆', 'type-frustration');
+    }
+  },
+
+  checkCalm() {
+    if (this.inCooldown('calm')) return;
+    const now = Date.now();
+    const idleSec = (now - this.lastActivity) / 1000;
+    if (idleSec > 60) return; // in idle state
+
+    // Check: smooth mouse (avg speed < 1 px/ms) + no stress events in last 10s
+    const recentStress = MoodEngine.events.filter(ev =>
+      ev.type === 'stress' && (now - ev.timestamp.getTime()) < 10000
+    );
+    if (recentStress.length > 0) return;
+
+    const recent = this.smoothMouseHistory.filter(p => p.t > now - 10000);
+    if (recent.length === 0) return;
+    const avgSpeed = recent.reduce((s,p) => s+p.speed, 0) / recent.length;
+
+    if (avgSpeed < 1.5) {
+      this.setCooldown('calm');
+      MoodEngine.applyEvent('calm', +10, 'Smooth & calm interaction detected', '🌊', 'type-calm');
+      document.getElementById('calmStatus').textContent = 'Active!';
+      setTimeout(() => { document.getElementById('calmStatus').textContent = 'Idle'; }, 3000);
+    }
+  },
+
+  checkIdle() {
+    const idle = (Date.now() - this.lastActivity) / 1000;
+    if (idle >= 60 && !this.inCooldown('idle')) {
+      this.setCooldown('idle');
+      MoodEngine.applyEvent('idle', -5, `Idle for ${Math.round(idle)}s – tension accumulates`, '💤', 'type-idle');
+    }
+  },
+
+  updateKPS() {
+    const now = Date.now();
+    const recent = this.keyTimestamps.filter(t => t > now - 1000);
+    this.kps = recent.length;
+    const el = document.getElementById('kpsVal');
+    if (el) el.textContent = this.kps;
+    const dot = document.getElementById('kpsDot');
+    if (dot) {
+      dot.style.background = this.kps >= 5 ? '#ff006e' : this.kps >= 2 ? '#ffaa00' : '#00f5ff';
+    }
+  },
+
+  updateSessionTime() {
+    const elapsed = Math.floor((Date.now() - MoodEngine.sessionStart) / 1000);
+    const m = Math.floor(elapsed / 60).toString().padStart(2, '0');
+    const s = (elapsed % 60).toString().padStart(2, '0');
+    const el = document.getElementById('sessTime');
+    if (el) el.textContent = `${m}:${s}`;
+  },
+
+  reset() {
+    this.keyTimestamps = [];
+    this.holdTimers = {};
+    this.mouseHistory = [];
+    this.clickTimestamps = [];
+    this.lastActivity = Date.now();
+    this.smoothMouseHistory = [];
+    this.totalMouseDist = 0;
+    for (const k in this.cooldowns) this.cooldowns[k] = 0;
+  }
+};
+
+/* ───────────────────────────────────────────
+   UI CONTROLLER
+─────────────────────────────────────────── */
+const UIController = {
+  prevScore: 50,
+  animFrame: null,
+  displayScore: 50,
+
+  init() {
+    this.updateScoreDisplay(50, false);
+    this.initChart();
+    this.updateLegend(50);
+    this.renderEventLog();
+  },
+
+  update(prevScore, newScore) {
+    this.animateScore(prevScore, newScore);
+    this.updateMoodUI(newScore);
+    this.updateStats();
+    this.flashScreen(newScore > prevScore);
+    this.updateLegend(newScore);
+  },
+
+  animateScore(from, to) {
+    const startTime = performance.now();
+    const duration = 700;
+    const easeOut = t => 1 - Math.pow(1 - t, 3);
+    const animate = (now) => {
+      const elapsed = now - startTime;
+      const t = Math.min(elapsed / duration, 1);
+      const current = Math.round(from + (to - from) * easeOut(t));
+      this.updateScoreDisplay(current, true);
+      if (t < 1) requestAnimationFrame(animate);
+      else this.updateScoreDisplay(to, true);
+    };
+    requestAnimationFrame(animate);
+  },
+
+  updateScoreDisplay(score, withGlow) {
+    const el = document.getElementById('scoreNum');
+    const level = MoodEngine.getMoodLevel(score);
+    if (el) {
+      el.textContent = score;
+      el.style.color = level.color;
+      if (withGlow) el.style.textShadow = `0 0 30px ${level.color}88`;
+    }
+    // Update arc
+    const arc = document.getElementById('moodArc');
+    if (arc) {
+      const circumference = 502;
+      const offset = circumference - (score / 100) * circumference;
+      arc.style.strokeDashoffset = offset;
+      arc.style.stroke = level.color;
+    }
+  },
+
+  updateMoodUI(score) {
+    const level = MoodEngine.getMoodLevel(score);
+    const nameEl  = document.getElementById('moodName');
+    const emojiEl = document.getElementById('moodEmoji');
+    const rangeEl = document.getElementById('moodRange');
+    const pulse   = document.getElementById('pulseRing');
+
+    if (nameEl)  { nameEl.textContent = level.label; nameEl.style.color = level.color; }
+    if (emojiEl) emojiEl.textContent = level.emoji;
+    if (rangeEl) rangeEl.textContent = `Range: ${level.range}`;
+    if (pulse)   { pulse.style.borderColor = level.color; pulse.style.boxShadow = `0 0 20px ${level.color}66`; }
+  },
+
+  updateStats() {
+    const hEl = document.getElementById('sessHigh');
+    const lEl = document.getElementById('sessLow');
+    const eEl = document.getElementById('totalEvents');
+    if (hEl) hEl.textContent = MoodEngine.sessionHigh;
+    if (lEl) lEl.textContent = MoodEngine.sessionLow;
+    if (eEl) eEl.textContent = MoodEngine.events.length;
+  },
+
+  flashScreen(positive) {
+    const el = document.getElementById('scoreFlash');
+    if (!el) return;
+    el.className = `score-flash flash-${positive ? 'up' : 'down'}`;
+    el.style.opacity = '1';
+    setTimeout(() => { el.style.opacity = '0'; }, 300);
+  },
+
+  updateLegend(score) {
+    const items = document.querySelectorAll('.legend-item');
+    items.forEach(item => {
+      const [min, max] = item.dataset.range.split('-').map(Number);
+      if (score >= min && score <= max) item.classList.add('active');
+      else item.classList.remove('active');
+    });
+  },
+
+  addEventToLog(event) {
+    this.renderEventLog();
+  },
+
+  renderEventLog() {
+    const log = document.getElementById('eventLog');
+    if (!log) return;
+    const events = MoodEngine.getRecentEvents(10);
+    if (events.length === 0) {
+      log.innerHTML = '<div class="no-events">No events yet.<br/>Start interacting…</div>';
+      return;
+    }
+    log.innerHTML = events.map((ev, i) => {
+      const time = `${ev.timestamp.getHours().toString().padStart(2,'0')}:${ev.timestamp.getMinutes().toString().padStart(2,'0')}:${ev.timestamp.getSeconds().toString().padStart(2,'0')}`;
+      const deltaClass = ev.delta > 0 ? 'delta-pos' : 'delta-neg';
+      const deltaText = ev.delta > 0 ? `+${ev.delta}` : `${ev.delta}`;
+      return `
+        <div class="event-item" style="animation-delay:${i * 0.04}s">
+          <div class="event-icon ${ev.colorClass}">${ev.icon}</div>
+          <div class="event-body">
+            <div class="event-desc">${ev.description}</div>
+            <div class="event-time">${time} &nbsp;•&nbsp; Score: ${ev.score}</div>
+          </div>
+          <div class="event-delta ${deltaClass}">${deltaText}</div>
+        </div>
+      `;
+    }).join('');
+  },
+
+  /* ─── CHART ─── */
+  chart: null,
+  chartData: [],
+  chartLabels: [],
+
+  initChart() {
+    const ctx = document.getElementById('moodChart').getContext('2d');
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+
+    const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+    gradient.addColorStop(0, 'rgba(0,245,255,0.35)');
+    gradient.addColorStop(1, 'rgba(0,245,255,0)');
+
+    this.chartData   = [50];
+    this.chartLabels = [this.timeLabel()];
+
+    this.chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: this.chartLabels,
+        datasets: [{
+          label: 'Mood Score',
+          data: this.chartData,
+          borderColor: '#00f5ff',
+          backgroundColor: gradient,
+          borderWidth: 2.5,
+          fill: true,
+          tension: 0.5,
+          pointBackgroundColor: '#00f5ff',
+          pointBorderColor: '#00f5ff',
+          pointRadius: 3,
+          pointHoverRadius: 6,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 600, easing: 'easeInOutQuart' },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'rgba(0,0,0,0.8)',
+            borderColor: 'rgba(0,245,255,0.4)',
+            borderWidth: 1,
+            titleColor: '#00f5ff',
+            bodyColor: '#f0f0ff',
+            padding: 10,
+            callbacks: {
+              label: ctx => ` Score: ${ctx.parsed.y}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: '#55556a', font: { family: "'JetBrains Mono'", size: 10 }, maxTicksLimit: 6 },
+            grid:  { color: 'rgba(255,255,255,0.04)' },
+            border:{ color: 'rgba(255,255,255,0.08)' },
+          },
+          y: {
+            min: 0, max: 100,
+            ticks: { color: '#55556a', font: { family: "'JetBrains Mono'", size: 10 }, stepSize: 20 },
+            grid:  { color: 'rgba(255,255,255,0.05)' },
+            border:{ color: 'rgba(255,255,255,0.08)' },
+          }
+        }
+      }
+    });
+
+    // Update chart every 3s
+    setInterval(() => this.pushChartPoint(), 3000);
+  },
+
+  pushChartPoint() {
+    if (!this.chart) return;
+    this.chartData.push(MoodEngine.score);
+    this.chartLabels.push(this.timeLabel());
+    if (this.chartData.length > 30) {
+      this.chartData.shift();
+      this.chartLabels.shift();
+    }
+    // Dynamic color based on mood
+    const level = MoodEngine.getMoodLevel(MoodEngine.score);
+    const ds = this.chart.data.datasets[0];
+    ds.borderColor = level.color;
+    ds.pointBackgroundColor = level.color;
+    ds.pointBorderColor = level.color;
+
+    const ctx = this.chart.ctx;
+    const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+    gradient.addColorStop(0, level.color + '55');
+    gradient.addColorStop(1, level.color + '00');
+    ds.backgroundColor = gradient;
+
+    this.chart.update('none');
+  },
+
+  timeLabel() {
+    const d = new Date();
+    return `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}:${d.getSeconds().toString().padStart(2,'0')}`;
+  },
+
+  updateChartTheme() {
+    if (!this.chart) return;
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+    const tickColor  = isDark ? '#55556a' : '#88889a';
+    const gridColor  = isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+    const borderColor= isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+    this.chart.options.scales.x.ticks.color = tickColor;
+    this.chart.options.scales.y.ticks.color = tickColor;
+    this.chart.options.scales.x.grid.color  = gridColor;
+    this.chart.options.scales.y.grid.color  = gridColor;
+    this.chart.options.scales.x.border.color = borderColor;
+    this.chart.options.scales.y.border.color = borderColor;
+    this.chart.update('none');
+  },
+
+  reset() {
+    MoodEngine.events = [];
+    this.renderEventLog();
+    this.updateScoreDisplay(50, false);
+    this.updateMoodUI(50);
+    this.updateStats();
+    this.updateLegend(50);
+    // Reset chart
+    if (this.chart) {
+      this.chartData = [50];
+      this.chartLabels = [this.timeLabel()];
+      this.chart.data.labels = this.chartLabels;
+      this.chart.data.datasets[0].data = this.chartData;
+      this.chart.data.datasets[0].borderColor = '#00f5ff';
+      this.chart.update();
+    }
+  }
+};
+
+/* ───────────────────────────────────────────
+   AI PREDICTOR
+─────────────────────────────────────────── */
+const AIPredictor = {
+  analyze() {
+    const events = MoodEngine.getRecentEvents(10);
+    if (events.length < 3) {
+      document.getElementById('aiPredText').innerHTML = '<strong>Analyzing patterns…</strong> Collecting more interaction data.';
+      document.getElementById('aiConf').textContent = '—';
+      return;
+    }
+
+    const stressCount = events.filter(e => e.type === 'stress' || e.type === 'idle').length;
+    const calmCount   = events.filter(e => e.type === 'calm').length;
+    const frustCount  = events.filter(e => e.type === 'frustration').length;
+    const total       = events.length;
+
+    const stressPct = stressCount / total;
+    const calmPct   = calmCount   / total;
+    const frustPct  = frustCount  / total;
+
+    let prediction = '', icon = '', confidence = 0;
+    const score = MoodEngine.score;
+
+    if (frustPct >= 0.3) {
+      prediction = 'High frustration pattern — <strong>significant drop expected</strong>';
+      icon = '⚠️';
+      confidence = Math.round(60 + frustPct * 40);
+    } else if (stressPct >= 0.6) {
+      prediction = 'Stress pattern dominant — <strong>score likely to decrease</strong>';
+      icon = '📉';
+      confidence = Math.round(50 + stressPct * 35);
+    } else if (calmPct >= 0.5) {
+      prediction = 'Calm interaction pattern — <strong>score likely to rise</strong>';
+      icon = '📈';
+      confidence = Math.round(55 + calmPct * 35);
+    } else if (score >= 70 && stressPct < 0.3) {
+      prediction = 'Stable focus pattern detected — <strong>maintaining deep state</strong>';
+      icon = '🎯';
+      confidence = 72;
+    } else {
+      prediction = 'Mixed interaction signals — <strong>stable trend expected</strong>';
+      icon = '📊';
+      confidence = Math.round(40 + Math.random() * 20);
+    }
+
+    document.getElementById('aiPredText').innerHTML = `${icon} ${prediction}`;
+    document.getElementById('aiConf').textContent = `${confidence}% conf.`;
+  }
+};
+
+/* ───────────────────────────────────────────
+   SESSION MANAGER
+─────────────────────────────────────────── */
+const SessionManager = {
+  sessionId: 'ses_' + Date.now().toString(36),
+
+  exportJSON() {
+    const elapsed = Math.floor((Date.now() - MoodEngine.sessionStart) / 1000);
+    const data = {
+      sessionId: this.sessionId,
+      startTime: new Date(MoodEngine.sessionStart).toISOString(),
+      exportTime: new Date().toISOString(),
+      duration: `${Math.floor(elapsed/60)}m ${elapsed%60}s`,
+      currentScore: MoodEngine.score,
+      moodLevel: MoodEngine.getMoodLevel(MoodEngine.score).label,
+      sessionHigh: MoodEngine.sessionHigh,
+      sessionLow:  MoodEngine.sessionLow,
+      totalEvents: MoodEngine.events.length,
+      events: MoodEngine.events.map(ev => ({
+        type: ev.type,
+        description: ev.description,
+        delta: ev.delta,
+        score: ev.score,
+        timestamp: ev.timestamp.toISOString(),
+      }))
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = `mood_session_${this.sessionId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  reset() {
+    MoodEngine.reset();
+    TrackingModule.reset();
+    UIController.reset();
+    AIPredictor.analyze();
+  }
+};
+
+/* ───────────────────────────────────────────
+   MODAL & THEME
+─────────────────────────────────────────── */
+function openModal()   { document.getElementById('resetModal').classList.add('open'); }
+function closeModal()  { document.getElementById('resetModal').classList.remove('open'); }
+function confirmReset(){ closeModal(); SessionManager.reset(); }
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const isDark = html.getAttribute('data-theme') === 'dark';
+  html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+  document.getElementById('themeBtn').textContent = isDark ? '☀️' : '🌙';
+  UIController.updateChartTheme();
+}
+
+// Close modal on backdrop click
+document.getElementById('resetModal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+/* ───────────────────────────────────────────
+   BOOT
+─────────────────────────────────────────── */
+window.addEventListener('DOMContentLoaded', () => {
+  UIController.init();
+  TrackingModule.init();
+  AIPredictor.analyze();
+
+  // Demo event after 2s to show it working
+  setTimeout(() => {
+    MoodEngine.applyEvent('system', 0, 'Session started — tracking active', '🚀', 'type-calm');
+  }, 1500);
+});
+</script>
+</body>
+</html>
